@@ -1,0 +1,95 @@
+# SET Index breadth (7 measures, Bloomberg rules) + the four-panel chart PNG, rebuilt on GitHub's servers.
+# Publishes https://pridil.github.io/set-breadth/ (index.html, set_breadth_7.csv, SET_Breadth_chart.png).
+#
+# WHEN: started by the user's cron-job.org job Mon-Fri 06:00 and 06:15 Bangkok (a POST to this workflow's
+# dispatches endpoint). No GitHub cron: on this account scheduled runs never fired or started hours late.
+# The 06:15 call is the fallback: it skips if the live site was already rebuilt today (input force=true
+# rebuilds anyway). Each run uses the previous SET session's close (Monday shows Friday).
+#
+# Failure: one retry after 60 s, then a red run (GitHub emails the owner) and the live site keeps its last build.
+name: SET Breadth
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild even if the site was already rebuilt today"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: set-breadth-pages
+  cancel-in-progress: false
+env:
+  TZ: Asia/Bangkok
+  PYTHONIOENCODING: utf-8
+  PAGES_URL: https://pridil.github.io/set-breadth/
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      publish: ${{ steps.run.outputs.publish }}
+      stamp: ${{ steps.run.outputs.stamp }}
+    steps:
+      - name: Already rebuilt today?
+        id: skip
+        run: |
+          live=$(curl -sf "${PAGES_URL}stamp.txt?v=$RANDOM$RANDOM" || true)
+          echo "live stamp: '$live' | Bangkok now $(date '+%F %H:%M')"
+          if [ "${{ inputs.force }}" != "true" ] && echo "$live" | grep -q "run=$(date +%F)"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"; echo "Site already rebuilt today - nothing to do."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.skip.outputs.skip != 'true'
+      - uses: actions/setup-python@v5
+        if: steps.skip.outputs.skip != 'true'
+        with: { python-version: "3.13" }
+      - name: Install
+        if: steps.skip.outputs.skip != 'true'
+        run: |
+          sudo apt-get install -y -qq fonts-liberation > /dev/null
+          pip install -q pandas pyarrow requests websockets matplotlib
+
+      - name: Fetch, compute, draw (one retry on failure)
+        id: run
+        if: steps.skip.outputs.skip != 'true'
+        run: |
+          set +e
+          python run_cloud.py; code=$?
+          if [ $code -ne 0 ]; then echo "run failed ($code) - retrying in 60 s"; sleep 60; python run_cloud.py; code=$?; fi
+          set -e
+          [ $code -eq 0 ] || exit $code
+          python tools/privacy_scan.py out/index.html
+          stamp=$(cat out/stamp.txt)
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+          echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
+          ls -la out
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.run.outputs.publish == 'true'
+        with: { path: out }
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v4
+      - name: Confirm the live site is this build
+        run: |
+          want="${{ needs.build.outputs.stamp }}"
+          for i in $(seq 1 30); do
+            [ "$(curl -sf "${PAGES_URL}stamp.txt?v=$RANDOM$RANDOM")" = "$want" ] && { echo "OK: live site is '$want'"; exit 0; }
+            sleep 20
+          done
+          echo "::error::live site did not reach '$want' within 10 minutes"; exit 1

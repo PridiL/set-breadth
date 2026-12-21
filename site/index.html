@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SET Index Breadth</title>
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<style>
+  :root { --fg: #1a1a1a; --muted: #5f6368; --bg: #ffffff; --panel: #f7f7f5; --line: #dcdcd8; --grid: #e6e6e2;
+          --up: #1a7f37; --down: #c62828; --font: "Segoe UI", Arial, Helvetica, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 14px; }
+  .wrap { max-width: 1320px; margin: 0 auto; padding: 20px 20px 40px; }
+  h1 { font-size: 26px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 14px; max-width: 90ch; }
+  .sub b { color: var(--fg); font-variant-numeric: tabular-nums; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .btn { display: inline-block; border: 1px solid var(--line); background: var(--panel); color: var(--fg); padding: 6px 12px;
+         border-radius: 6px; text-decoration: none; font: inherit; cursor: pointer; }
+  .btn:hover { border-color: var(--muted); }
+  .btn[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 18px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; min-width: 0; }
+  .tile .lbl { font-size: 12px; color: var(--muted); }
+  .tile .val { font-size: 26px; font-variant-numeric: tabular-nums; margin: 4px 0; }
+  .tile .chg { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .up { color: var(--up); } .down { color: var(--down); }
+  h2 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+  .note { font-size: 12px; color: var(--muted); margin: 0 0 10px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .bar span { font-size: 12px; color: var(--muted); margin-right: 4px; }
+  .bar .btn { padding: 3px 10px; font-size: 12px; }
+  .stack { position: relative; min-height: 640px; }
+  .stack svg { display: block; width: 100%; }
+  .stack .axis text { fill: var(--muted); font-size: 11px; font-family: var(--font); }
+  .stack .axis line { stroke: #9a9a9a; }
+  .stack .lg text { font-size: 11.5px; font-family: var(--font); fill: var(--fg); font-variant-numeric: tabular-nums; }
+  .stack .lg rect.bg { fill: #fff; stroke: #9a9a9a; opacity: 0.93; }
+  .stack .tag text { font-size: 11px; font-weight: 700; font-family: var(--font); font-variant-numeric: tabular-nums; }
+  .tip { position: absolute; pointer-events: none; background: #fff; border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(0,0,0,.12);
+         border-radius: 6px; padding: 6px 9px; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; z-index: 2; }
+  .tip .d { color: var(--muted); margin-bottom: 3px; }
+  .section { margin-top: 18px; }
+  .png { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; display: block; }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 5px 8px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; }
+  details { margin-top: 18px; color: var(--muted); font-size: 12.5px; }
+  details li { margin-bottom: 5px; max-width: 100ch; }
+  .err { color: var(--down); }
+  footer { margin-top: 20px; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>SET Index Breadth</h1>
+  <p class="sub" id="lede">Loading…</p>
+  <div class="actions">
+    <a class="btn" id="dl-png" href="SET_Breadth_chart.png" download>Download chart (PNG)</a>
+    <a class="btn" id="dl-csv" href="set_breadth_7.csv" download>Download data (CSV)</a>
+  </div>
+
+  <div class="tiles" id="tiles"></div>
+
+  <div class="card">
+    <h2>SET Index and breadth</h2>
+    <p class="note">Price bars with the 200-day average, then % of SET stocks at new 4-week highs/lows, new 52-week highs/lows, and above their 10/50/200-day averages. Point at the chart to read a day.</p>
+    <div class="bar" id="range"><span>Range</span>
+      <button class="btn" data-m="6" aria-pressed="false">6M</button>
+      <button class="btn" data-m="14" aria-pressed="true">14M</button>
+      <button class="btn" data-m="36" aria-pressed="false">3Y</button>
+      <button class="btn" data-m="0" aria-pressed="false">Since 2020</button>
+    </div>
+    <div class="stack" id="stack"></div>
+  </div>
+
+  <div class="card section">
+    <h2>Daily chart image</h2>
+    <p class="note">The same chart as a PNG, redrawn every weekday at 06:00 Bangkok (last 14 months).</p>
+    <a href="SET_Breadth_chart.png" target="_blank" rel="noopener"><img class="png" id="png" src="SET_Breadth_chart.png" alt="SET Index breadth chart, last 14 months"></a>
+  </div>
+
+  <div class="card section">
+    <h2>Last 15 sessions</h2>
+    <p class="note">% of SET members.</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Date</th><th>SET</th><th>4W high</th><th>4W low</th><th>52W high</th><th>52W low</th><th>&gt; MA10</th><th>&gt; MA50</th><th>&gt; MA200</th></tr></thead>
+      <tbody id="recent"></tbody>
+    </table></div>
+  </div>
+
+  <details><summary>How these are calculated</summary>
+    <ul>
+      <li>Built to Bloomberg's rules for its SET Index breadth fields; checked against a Bloomberg export since 2020, the average gap is about 1 percentage point or less per measure.</li>
+      <li>Members: today's SET main-board common stocks on TradingView (mai stocks, derivative warrants and preferred shares left out), while they have traded within the last 20 SET sessions. TradingView keeps no delisted Thai stocks, so stocks that left the SET since 2020 are missing.</li>
+      <li>New 4-week / 52-week high: the day's intraday high is at or above every high of the prior 28 / 364 calendar days (a tie counts); lows the same way. Prices adjusted for splits only. A member that did not trade keeps its last close as its high and low. A stock needs 4 / 52 weeks of its own history.</li>
+      <li>Px &gt; N-day MA: last close above the simple average of the stock's own last N closes, on dividend-adjusted prices.</li>
+      <li>Each % = stocks meeting the test ÷ members with enough history for it; the CSV has the counts and member numbers for every day.</li>
+      <li>Updated every weekday at 06:00 Bangkok with the previous session's close (Monday shows Friday).</li>
+    </ul>
+  </details>
+  <footer id="foot">Source: TradingView daily bars.</footer>
+</div>
+
+<script>
+(async function () {
+  const parse = d3.utcParse('%Y-%m-%d'), dateFmt = d3.utcFormat('%-d %b %Y');
+  const f1 = d3.format('.1f'), f2 = d3.format('.2f'), fc = d3.format(',.2f');
+  const pct = (v) => v == null || isNaN(v) ? '—' : f1(v) + '%';
+  let stamp = '';
+  try { stamp = (await (await fetch('stamp.txt?v=' + Date.now())).text()).trim(); } catch (e) {}
+  const bust = encodeURIComponent(stamp || Date.now());
+  document.getElementById('png').src = 'SET_Breadth_chart.png?v=' + bust;
+  let text;
+  try { text = await (await fetch('set_breadth_7.csv?v=' + bust)).text(); }
+  catch (e) { document.getElementById('lede').innerHTML = '<span class="err">The data failed to load.</span>'; return; }
+  const all = d3.csvParse(text, (r) => {
+    const o = {date: r.date, d: parse(r.date)};
+    for (const k in r) if (k !== 'date') o[k] = r[k] === '' ? null : +r[k];
+    return o;
+  });
+  const L = all[all.length - 1], M = all[all.length - 22];
+
+  // ---- lede
+  const lede = document.getElementById('lede');
+  lede.replaceChildren();
+  const add = (t, bold) => { const n = bold ? document.createElement('b') : document.createTextNode(t); if (bold) n.textContent = t; lede.append(n); };
+  add('On '); add(dateFmt(L.d), 1); add(', '); add(pct(L.pct_above_sma200), 1);
+  add(' of SET stocks closed above their 200-day average and '); add(pct(L.pct_above_sma50), 1);
+  add(' above their 50-day. New 52-week lows ('); add(pct(L.pct_new_52wk_low), 1); add(') ');
+  add(L.pct_new_52wk_low > L.pct_new_52wk_high ? 'outnumbered' : L.pct_new_52wk_low < L.pct_new_52wk_high ? 'trailed' : 'matched');
+  add(' new 52-week highs ('); add(pct(L.pct_new_52wk_high), 1); add('). SET Index '); add(fc(L.set_index), 1); add('.');
+
+  // ---- tiles
+  const KEYS = [['new_4wk_high', 'New 4-week highs'], ['new_4wk_low', 'New 4-week lows'], ['new_52wk_high', 'New 52-week highs'],
+                ['new_52wk_low', 'New 52-week lows'], ['above_sma10', 'Px > 10-day MA'], ['above_sma50', 'Px > 50-day MA'], ['above_sma200', 'Px > 200-day MA']];
+  const tiles = document.getElementById('tiles');
+  for (const [k, name] of KEYS) {
+    const v = L['pct_' + k], c = M ? v - M['pct_' + k] : null;
+    const t = document.createElement('div'); t.className = 'card tile';
+    const a = document.createElement('div'); a.className = 'lbl'; a.textContent = name;
+    const b = document.createElement('div'); b.className = 'val'; b.textContent = pct(v);
+    const ch = document.createElement('div'); ch.className = 'chg';
+    if (c != null) {
+      const s = document.createElement('span');
+      const good = k.includes('low') ? c < 0 : c > 0;
+      s.className = Math.abs(c) < 0.005 ? '' : good ? 'up' : 'down';
+      s.textContent = (c > 0 ? '+' : '') + f1(c) + ' pp';
+      ch.append(s, document.createTextNode(` vs 1 month ago · ${L['cnt_' + k]} of ${L['n_' + k]}`));
+    }
+    t.append(a, b, ch); tiles.append(t);
+  }
+
+  // ---- table
+  const tb = document.getElementById('recent');
+  for (const r of all.slice(-15).reverse()) {
+    const tr = document.createElement('tr');
+    const cells = [r.date, fc(r.set_index), ...['new_4wk_high', 'new_4wk_low', 'new_52wk_high', 'new_52wk_low', 'above_sma10', 'above_sma50', 'above_sma200'].map((k) => f2(r['pct_' + k]))];
+    for (const c of cells) { const td = document.createElement('td'); td.textContent = c; tr.append(td); }
+    tb.append(tr);
+  }
+  document.getElementById('foot').textContent =
+    `Source: TradingView daily bars; breadth calculated to Bloomberg's rules. Data to ${dateFmt(L.d)}` + (stamp ? ` · updated ${stamp.replace(/^.*run=/, '')} Bangkok` : '') + '.';
+
+  // ---- stacked chart (Bloomberg layout)
+  const STACK = [
+    {h: 0.40, price: true},
+    {h: 0.17, series: [['pct_new_4wk_low', '4-week lows', '#FF6A13', 1.4], ['pct_new_4wk_high', '4-week highs', '#4DA8F5', 1.4]]},
+    {h: 0.17, series: [['pct_new_52wk_high', '52-week highs', '#4B8A1C', 2.4], ['pct_new_52wk_low', '52-week lows', '#FF2D55', 1.1]]},
+    {h: 0.26, series: [['pct_above_sma10', '> 10-day MA', '#000000', 1.1], ['pct_above_sma50', '> 50-day MA', '#FFA200', 2], ['pct_above_sma200', '> 200-day MA', '#8B3FB8', 2.4]], max: 100},
+  ];
+  const DARKTEXT = new Set(['#FF6A13', '#4DA8F5', '#FFA200', '#2A8BF2']);
+  let months = 14;
+  const el = document.getElementById('stack');
+
+  function draw() {
+    el.replaceChildren();
+    let rows = all;
+    if (months) { const start = d3.utcMonth.offset(L.d, -months); rows = rows.filter((r) => r.d >= start); }
+    rows = rows.map((r, i) => ({...r, i}));
+    const n = rows.length, W = el.clientWidth || 900, MR = 72, GAP = 8, AX = 36, TOT = 600;
+    const x = d3.scaleLinear().domain([-1, n]).range([2, W - MR]);
+    const bw = Math.max(0.8, Math.min(3, (x(1) - x(0)) * 0.4));
+    const svg = d3.select(el).append('svg').attr('viewBox', `0 0 ${W} ${TOT + AX}`).attr('height', TOT + AX)
+      .attr('role', 'img').attr('aria-label', `SET Index price bars with 200-day average and six breadth measures, ${rows[0].date} to ${rows[n - 1].date}`);
+    const ym = (r) => r.date.slice(0, 7);
+    const mStart = rows.filter((r, i) => i === 0 || ym(r) !== ym(rows[i - 1])).map((r) => r.i);
+    mStart.forEach((i) => svg.append('line').attr('x1', x(i - 0.5)).attr('x2', x(i - 0.5)).attr('y1', 0).attr('y2', TOT)
+      .style('stroke', 'var(--grid)').attr('stroke-dasharray', '1 3'));
+    const ends = mStart.slice(1).concat([n]);
+    const every = Math.max(1, Math.ceil(mStart.length / Math.max(1, Math.floor((W - MR) / 46))));
+    const fmtM = d3.utcFormat(n > 400 ? '%b %y' : '%b');
+    const xl = svg.append('g').attr('class', 'axis');
+    mStart.forEach((i, k) => {
+      if (ends[k] - i < 8 || k % every) return;
+      xl.append('text').attr('x', x((i + ends[k] - 1) / 2)).attr('y', TOT + 15).attr('text-anchor', 'middle').text(fmtM(rows[i].d));
+    });
+    if (n <= 400) d3.groups(rows, (r) => r.d.getUTCFullYear()).forEach(([yr, v]) => {
+      if (v.length < 15) return;
+      xl.append('text').attr('x', x((v[0].i + v[v.length - 1].i) / 2)).attr('y', TOT + 31).attr('text-anchor', 'middle').text(yr);
+    });
+    let top = 0;
+    STACK.forEach((p) => {
+      const h = (TOT - GAP * (STACK.length - 1)) * p.h, y0 = top;
+      top += h + GAP;
+      const g = svg.append('g');
+      g.append('line').attr('x1', 0).attr('x2', W - MR).attr('y1', y0 + h).attr('y2', y0 + h).style('stroke', '#9a9a9a');
+      const y = d3.scaleLinear().range([y0 + h - 2, y0 + 4]);
+      const R = rows[n - 1];
+      let tags, legend;
+      if (p.price) {
+        const lo = d3.min(rows, (r) => r.set_low), hi = d3.max(rows, (r) => r.set_high);
+        y.domain([lo - (hi - lo) * 0.05, hi + (hi - lo) * 0.16]);
+        let dp = '';
+        for (const r of rows) { const xi = x(r.i); dp += `M${xi},${y(r.set_high)}V${y(r.set_low)}M${xi - bw},${y(r.set_open)}H${xi}M${xi},${y(r.set_index)}H${xi + bw}`; }
+        g.append('path').attr('d', dp).attr('fill', 'none').style('stroke', '#111').attr('stroke-width', 1);
+        g.append('path').datum(rows.filter((r) => r.set_sma200 != null)).attr('fill', 'none').style('stroke', '#2A8BF2').attr('stroke-width', 1.8)
+          .attr('d', d3.line().x((r) => x(r.i)).y((r) => y(r.set_sma200)));
+        tags = [[R.set_index, '#000000', fc], [R.set_sma200, '#2A8BF2', fc]];
+        legend = [['SET Index last price', fc(R.set_index), '#000000'], ['200-day moving average', fc(R.set_sma200), '#2A8BF2']];
+      } else {
+        y.domain([0, p.max || (d3.max(rows, (r) => d3.max(p.series, ([c]) => r[c])) * 1.12 || 1)]);
+        p.series.forEach(([c, , col, lw]) => g.append('path').datum(rows.filter((r) => r[c] != null)).attr('fill', 'none')
+          .style('stroke', col).attr('stroke-width', lw).attr('d', d3.line().x((r) => x(r.i)).y((r) => y(r[c]))));
+        tags = p.series.map(([c, , col]) => [R[c], col, f2]);
+        legend = p.series.map(([c, name, col]) => [name, f2(R[c]), col]);
+      }
+      const ax = g.append('g').attr('class', 'axis').attr('transform', `translate(${W - MR},0)`)
+        .call(d3.axisRight(y).ticks(p.price ? 5 : 3).tickSize(3).tickFormat(p.price ? d3.format(',') : d3.format('d')));
+      ax.select('.domain').remove();
+      const lg = g.append('g').attr('class', 'lg').attr('transform', `translate(8,${y0 + 6})`);
+      const bg = lg.append('rect').attr('class', 'bg').attr('rx', 4);
+      legend.forEach(([name, val, col], i) => {
+        lg.append('rect').attr('x', 6).attr('y', 6 + i * 16).attr('width', 9).attr('height', 9).style('fill', col);
+        lg.append('text').attr('x', 21).attr('y', 14 + i * 16).text(`${name}  ${val}`);
+      });
+      const bb = lg.node().getBBox();
+      bg.attr('width', bb.width + 12).attr('height', legend.length * 16 + 8);
+      tags.sort((a, b) => b[0] - a[0]);
+      let prev = -Infinity;
+      const ys = tags.map((t) => { const v = Math.max(y(t[0]), prev + 16); prev = v; return v; });
+      const over = ys.length ? ys[ys.length - 1] - (y0 + h - 8) : 0;
+      tags.forEach((t, i) => {
+        const tg = g.append('g').attr('class', 'tag').attr('transform', `translate(${W - MR + 2},${over > 0 ? ys[i] - over : ys[i]})`);
+        tg.append('rect').attr('y', -8).attr('width', MR - 4).attr('height', 16).style('fill', t[1]);
+        tg.append('text').attr('x', 4).attr('y', 4).style('fill', DARKTEXT.has(t[1]) ? '#000' : '#fff').text(t[2](t[0]));
+      });
+    });
+    const vline = svg.append('line').attr('y1', 0).attr('y2', TOT).style('stroke', '#888').attr('opacity', 0);
+    const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; el.append(tip);
+    svg.append('rect').attr('width', W - MR).attr('height', TOT).attr('fill', 'transparent')
+      .on('pointermove', (e) => {
+        const [mx, my] = d3.pointer(e);
+        const r = rows[Math.max(0, Math.min(n - 1, Math.round(x.invert(mx))))];
+        vline.attr('x1', x(r.i)).attr('x2', x(r.i)).attr('opacity', 1);
+        const line = (label, val, col) => {
+          const dv = document.createElement('div');
+          if (col) { const sw = document.createElement('span'); sw.textContent = '■ '; sw.style.color = col; dv.append(sw); }
+          dv.append(document.createTextNode(`${label}: ${val}`)); return dv;
+        };
+        const dd = document.createElement('div'); dd.className = 'd'; dd.textContent = dateFmt(r.d);
+        const g2 = (v) => v == null ? '—' : fc(v);
+        tip.replaceChildren(dd, line('O / H / L / C', `${g2(r.set_open)} / ${g2(r.set_high)} / ${g2(r.set_low)} / ${g2(r.set_index)}`),
+          line('200-day MA', g2(r.set_sma200), '#2A8BF2'),
+          ...STACK.slice(1).flatMap((p) => p.series.map(([c, name, col]) => line(name, pct(r[c]), col))));
+        tip.hidden = false;
+        const left = x(r.i) + 12 + tip.offsetWidth > W - MR ? x(r.i) - tip.offsetWidth - 12 : x(r.i) + 12;
+        tip.style.left = Math.max(0, left) + 'px';
+        tip.style.top = Math.max(0, Math.min(my - 40, TOT - tip.offsetHeight)) + 'px';
+      })
+      .on('pointerleave', () => { tip.hidden = true; vline.attr('opacity', 0); });
+  }
+  document.querySelectorAll('#range .btn').forEach((b) => b.addEventListener('click', () => {
+    months = +b.dataset.m;
+    document.querySelectorAll('#range .btn').forEach((o) => o.setAttribute('aria-pressed', String(o === b)));
+    draw();
+  }));
+  draw();
+  let lastW = el.clientWidth;
+  new ResizeObserver(() => { if (el.clientWidth !== lastW) { lastW = el.clientWidth; draw(); } }).observe(el);
+})();
+</script>
+</body>
+</html>
