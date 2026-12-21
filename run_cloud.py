@@ -1,8 +1,11 @@
 """One morning update, as GitHub Actions runs it: fetch split- and dividend-adjusted bars from TradingView,
 compute the seven breadth series (Bloomberg rules), draw the PNG, and assemble the site in out/.
 
-Exit 0 = out/ ready to publish. Exit 2 = data not usable (too many symbols failed, or stale bars): publish nothing,
-the live site keeps its last good build."""
+Runs after the close (18:00 Bangkok) and uses that day's closing prices. Exit 0 = out/ ready to publish.
+Exit 3 = no SET session today (holiday, or TradingView has no bar for today yet): nothing to publish; env FORCE=true
+builds anyway from the latest session. Exit 2 = data not usable (too many symbols failed, or stale bars): publish
+nothing, the live site keeps its last good build."""
+import os
 import shutil
 import subprocess
 import sys
@@ -21,6 +24,14 @@ def step(*args):
 
 
 def main():
+    from tvfeed import tv_daily
+    today = pd.Timestamp.now(tz="Asia/Bangkok").tz_localize(None).normalize()
+    idx = tv_daily(["SET:SET"], n=5)["SET:SET"]
+    last_bar = idx.index[-1] if not isinstance(idx, str) else None
+    print(f"SET Index latest bar: {last_bar} | Bangkok today {today.date()}")
+    if last_bar != today and os.environ.get("FORCE", "").lower() != "true":
+        print("No SET session today (or no bar yet) - nothing to publish.")
+        sys.exit(3)
     step("fetch_ohlc.py")
     step("fetch_ohlc.py", "dividends")
     n = pd.read_csv(HERE / "data" / "universe.csv", keep_default_na=False).excluded.eq("").sum() + 1

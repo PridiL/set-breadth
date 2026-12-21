@@ -78,7 +78,7 @@
 
   <div class="card section">
     <h2>Daily chart image</h2>
-    <p class="note">The same chart as a PNG, redrawn every weekday at 06:00 Bangkok (last 14 months).</p>
+    <p class="note">The same chart as a PNG, redrawn every weekday at 18:00 Bangkok with that day's close (last 14 months).</p>
     <a href="SET_Breadth_chart.png" target="_blank" rel="noopener"><img class="png" id="png" src="SET_Breadth_chart.png" alt="SET Index breadth chart, last 14 months"></a>
   </div>
 
@@ -98,7 +98,7 @@
       <li>New 4-week / 52-week high: the day's intraday high is at or above every high of the prior 28 / 364 calendar days (a tie counts); lows the same way. Prices adjusted for splits only. A member that did not trade keeps its last close as its high and low. A stock needs 4 / 52 weeks of its own history.</li>
       <li>Px &gt; N-day MA: last close above the simple average of the stock's own last N closes, on dividend-adjusted prices.</li>
       <li>Each % = stocks meeting the test ÷ members with enough history for it; the CSV has the counts and member numbers for every day.</li>
-      <li>Updated every weekday at 06:00 Bangkok with the previous session's close (Monday shows Friday).</li>
+      <li>Updated every weekday at 18:00 Bangkok with that day's closing prices (the SET closes at 16:30). No update on SET holidays.</li>
     </ul>
   </details>
   <footer id="foot">Source: TradingView daily bars.</footer>

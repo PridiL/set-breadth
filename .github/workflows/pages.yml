@@ -1,10 +1,11 @@
 # SET Index breadth (7 measures, Bloomberg rules) + the four-panel chart PNG, rebuilt on GitHub's servers.
 # Publishes https://pridil.github.io/set-breadth/ (index.html, set_breadth_7.csv, SET_Breadth_chart.png).
 #
-# WHEN: started by the user's cron-job.org job Mon-Fri 06:00 and 06:15 Bangkok (a POST to this workflow's
-# dispatches endpoint). No GitHub cron: on this account scheduled runs never fired or started hours late.
-# The 06:15 call is the fallback: it skips if the live site was already rebuilt today (input force=true
-# rebuilds anyway). Each run uses the previous SET session's close (Monday shows Friday).
+# WHEN: started by the user's cron-job.org job Mon-Fri 18:00 and 18:15 Bangkok (a POST to this workflow's
+# dispatches endpoint), after the 16:30 close; each run uses that day's closing prices. No GitHub cron: on
+# this account scheduled runs never fired or started hours late. The 18:15 call is the fallback: it skips if
+# the live site already shows today's session. No SET session today (holiday, or no bar yet): nothing is
+# published (a green run). Input force=true rebuilds anyway from the latest session.
 #
 # Failure: one retry after 60 s, then a red run (GitHub emails the owner) and the live site keeps its last build.
 name: SET Breadth
@@ -12,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: "Rebuild even if the site was already rebuilt today"
+        description: "Rebuild from the latest session even if today is not a session or is already published"
         type: boolean
         default: false
 permissions:
@@ -39,8 +40,8 @@ jobs:
         run: |
           live=$(curl -sf "${PAGES_URL}stamp.txt?v=$RANDOM$RANDOM" || true)
           echo "live stamp: '$live' | Bangkok now $(date '+%F %H:%M')"
-          if [ "${{ inputs.force }}" != "true" ] && echo "$live" | grep -q "run=$(date +%F)"; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"; echo "Site already rebuilt today - nothing to do."
+          if [ "${{ inputs.force }}" != "true" ] && echo "$live" | grep -q "data=$(date +%F)"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"; echo "Site already shows today's session - nothing to do."
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
@@ -59,11 +60,14 @@ jobs:
       - name: Fetch, compute, draw (one retry on failure)
         id: run
         if: steps.skip.outputs.skip != 'true'
+        env:
+          FORCE: ${{ inputs.force }}
         run: |
           set +e
           python run_cloud.py; code=$?
-          if [ $code -ne 0 ]; then echo "run failed ($code) - retrying in 60 s"; sleep 60; python run_cloud.py; code=$?; fi
+          if [ $code -ne 0 ] && [ $code -ne 3 ]; then echo "run failed ($code) - retrying in 60 s"; sleep 60; python run_cloud.py; code=$?; fi
           set -e
+          if [ $code -eq 3 ]; then echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           [ $code -eq 0 ] || exit $code
           python tools/privacy_scan.py out/index.html
           stamp=$(cat out/stamp.txt)
