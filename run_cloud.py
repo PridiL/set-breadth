@@ -1,5 +1,6 @@
-"""One morning update, as GitHub Actions runs it: fetch split- and dividend-adjusted bars from TradingView,
-compute the seven breadth series (Bloomberg rules), draw the PNG, and assemble the site in out/.
+"""One daily update, as GitHub Actions runs it: fetch split- and dividend-adjusted bars from TradingView,
+compute the seven breadth series (Bloomberg rules), add the day to the
+permanent record (keep_history.py), draw the PNG, and assemble the site in out/.
 
 Runs after the close (18:00 Bangkok) and uses that day's closing prices. Exit 0 = out/ ready to publish.
 Exit 3 = no SET session today (holiday, or TradingView has no bar for today yet): nothing to publish; env FORCE=true
@@ -41,6 +42,7 @@ def main():
         if bad > MAX_FAILED * n:
             sys.exit(2)
     step("breadth7.py")
+    step("keep_history.py")        # from here on set_breadth_7.csv is the stored history
     step("make_chart.py")
 
     b = pd.read_csv(HERE / "set_breadth_7.csv", parse_dates=["date"])

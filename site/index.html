@@ -94,11 +94,12 @@
   <details><summary>How these are calculated</summary>
     <ul>
       <li>Built to Bloomberg's rules for its SET Index breadth fields; checked against a Bloomberg export since 2020, the average gap is about 1 percentage point or less per measure.</li>
-      <li>Members: today's SET main-board common stocks on TradingView (mai stocks, derivative warrants and preferred shares left out), while they have traded within the last 20 SET sessions. TradingView keeps no delisted Thai stocks, so stocks that left the SET since 2020 are missing.</li>
+      <li>Members: today's SET main-board common stocks on TradingView (mai stocks, derivative warrants and preferred shares left out), while they have traded within the last 20 SET sessions. TradingView keeps no delisted Thai stocks, so stocks that left the SET between 2020 and 22 December 2026 are missing.</li>
       <li>New 4-week / 52-week high: the day's intraday high is at or above every high of the prior 28 / 364 calendar days (a tie counts); lows the same way. Prices adjusted for splits only. A member that did not trade keeps its last close as its high and low. A stock needs 4 / 52 weeks of its own history.</li>
       <li>Px &gt; N-day MA: last close above the simple average of the stock's own last N closes, on dividend-adjusted prices.</li>
       <li>Each % = stocks meeting the test ÷ members with enough history for it; the CSV has the counts and member numbers for every day.</li>
       <li>Updated every weekday at 18:00 Bangkok with that day's closing prices (the SET closes at 16:30). No update on SET holidays.</li>
+      <li>Each day is stored permanently and is not recalculated later. Days up to 22 December 2026 were calculated together from the stocks listed then; later days are recorded on the day itself.</li>
     </ul>
   </details>
   <footer id="foot">Source: TradingView daily bars.</footer>
